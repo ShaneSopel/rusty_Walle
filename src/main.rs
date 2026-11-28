@@ -6,16 +6,20 @@ mod display;
 use esp_idf_hal::uart::config::Config;
 //use crate::uart::UartNode;
 use esp_idf_hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{AnyIOPin, PinDriver};
+use esp_idf_svc::hal::gpio::{AnyIOPin};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::uart::UartDriver;
-use esp_idf_hal::spi::{config::Config as SpiConfig, SpiDeviceDriver, SpiDriver, SpiDriverConfig};
 use esp_idf_svc::hal::units::Hertz;
+
+use esp_idf_hal::i2c::{I2cConfig, I2cDriver};
+
 
 use std::sync::{Arc, Mutex};
 
 use diag::{spawn_diagnostics_task, TelemetryState};
 use crate::appendage_controller::WallEMap;
+
+use crate::display::ssd3106_oled::Ssd1306Display;
 use display::St7735Display;
 use crate::actuators::{ServoActuator, ledc_servo::LedcServo, pololu_servo::{MaestroBus, MaestroChannel}};
 
@@ -46,28 +50,19 @@ fn main() -> anyhow::Result<()> {
         false,
     )?;
 
-    let spi_driver = SpiDriver::new(
-    peripherals.spi2,
-    peripherals.pins.gpio14, // SCLK
-    peripherals.pins.gpio12, // MOSI
-    None::<AnyIOPin>,        // MISO unused for display
-    &SpiDriverConfig::new(),
+
+    let i2c_config = I2cConfig::new().baudrate(Hertz(400000));
+    let i2c = I2cDriver::new(
+        peripherals.i2c0,
+        peripherals.pins.gpio21, // SDA
+        peripherals.pins.gpio22, // SCL
+        &i2c_config,
     )?;
 
-    let spi_config = SpiConfig::new().baudrate(Hertz(26_000_000));
-    let spi_device = SpiDeviceDriver::new(
-    spi_driver,
-    Some(peripherals.pins.gpio15), // CS
-    &spi_config,
-)   ?;
-
-    let dc = PinDriver::output(peripherals.pins.gpio26)?;
-    let rst = PinDriver::output(peripherals.pins.gpio17)?;
-
-    let st7735 = St7735Display::new(spi_device, dc, rst, 160, 128, true);
+    let display = Ssd1306Display::new(i2c);
     let telemetry = Arc::new(Mutex::new(TelemetryState::default()));
 
-    spawn_diagnostics_task(Box::new(st7735), Arc::clone(&telemetry), 100);
+    spawn_diagnostics_task(Box::new(display), Arc::clone(&telemetry), 100);
     println!("Walter Project: UART Node Initialized. Starting Tasks...");
 
     let bus = Arc::new(Mutex::new(MaestroBus::new(uart)));

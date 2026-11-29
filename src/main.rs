@@ -2,26 +2,22 @@ mod actuators;
 mod appendage_controller;
 mod diag;
 mod display;
+mod drivetrain;
 
-use esp_idf_hal::uart::config::Config;
-//use crate::uart::UartNode;
+use std::sync::{Arc, Mutex};
+
 use esp_idf_hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{AnyIOPin};
+use esp_idf_hal::i2c::{I2cConfig, I2cDriver};
+use esp_idf_hal::uart::config::Config;
+use esp_idf_svc::hal::gpio::AnyIOPin;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::uart::UartDriver;
 use esp_idf_svc::hal::units::Hertz;
 
-use esp_idf_hal::i2c::{I2cConfig, I2cDriver};
-
-
-use std::sync::{Arc, Mutex};
-
-use diag::{spawn_diagnostics_task, TelemetryState};
+use crate::actuators::{ledc_servo::LedcServo, pololu_servo::MaestroBus};
 use crate::appendage_controller::WallEMap;
-
+use crate::diag::{spawn_diagnostics_task, TelemetryState};
 use crate::display::ssd3106_oled::Ssd1306Display;
-use display::St7735Display;
-use crate::actuators::{ServoActuator, ledc_servo::LedcServo, pololu_servo::{MaestroBus, MaestroChannel}};
 
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
@@ -29,6 +25,7 @@ fn main() -> anyhow::Result<()> {
 
     let peripherals = Peripherals::take()?;
 
+    // 1. UART1 for Pololu Micro Maestro (6 servos)
     let config = Config::new().baudrate(Hertz(115_200));
     let uart = UartDriver::new(
         peripherals.uart1,
@@ -40,18 +37,17 @@ fn main() -> anyhow::Result<()> {
     )?;
 
     let map = WallEMap::default();
-    let (arm_r_min, arm_r_max, arm_r_inv, _arm_r_home) = map.arm_right_cal;
+    let arm_r_cfg = map.arm_right;
     let servo7 = LedcServo::new(
         peripherals.ledc.timer0,
         peripherals.ledc.channel0,
         peripherals.pins.gpio25,
-        500,
-        2500,
-        false,
+        arm_r_cfg.min_us,
+        arm_r_cfg.max_us,
+        arm_r_cfg.inverted,
     )?;
 
-
-    let i2c_config = I2cConfig::new().baudrate(Hertz(400000));
+    let i2c_config = I2cConfig::new().baudrate(Hertz(400_000));
     let i2c = I2cDriver::new(
         peripherals.i2c0,
         peripherals.pins.gpio21, // SDA
@@ -76,42 +72,19 @@ fn main() -> anyhow::Result<()> {
     log::info!("WALL-E initialized. Starting diagnostic sweep...");
 
     loop {
-        // Home all joints
         walle.home_all()?;
-        {
-            let mut t = telemetry.lock().unwrap();
-            t.active_pose = "HOME ALL";
-            t.head_yaw = 0.5;
-            t.neck_top = 0.5;
-            t.neck_bot = 0.5;
-            t.eye_l = 0.5;
-            t.eye_r = 0.5;
-            t.arm_l = 0.5;
-            t.arm_r = 0.5;
-        }
         FreeRtos::delay_ms(1200);
 
         for pos in [0.2_f32, 0.8_f32, 0.5_f32] {
-            walle.head_rotation.set_position(pos)?;
-            {
-                let mut t = telemetry.lock().unwrap();
-                t.active_pose = "HEAD SCAN";
-                t.head_yaw = pos;
-            }
+            walle.look_at(pos, 0.5, 0.5)?;
             FreeRtos::delay_ms(900);
         }
 
         for pos in [0.1_f32, 0.9_f32, 0.5_f32] {
-            walle.arm_right.set_position(pos)?;
-            {
-                let mut t = telemetry.lock().unwrap();
-                t.active_pose = "ARM R TEST";
-                t.arm_r = pos;
-            }
+            walle.set_arms(0.5, pos)?;
             FreeRtos::delay_ms(900);
         }
 
         println!("Runnin on dunkin");
     }
-
 }

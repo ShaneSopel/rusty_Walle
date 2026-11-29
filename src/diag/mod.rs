@@ -13,7 +13,7 @@ pub fn spawn_diagnostics_task<E: Debug + 'static>(
     mut display: Box<dyn DiagnosticsDisplay<Error = E> + 'static>,
     telemetry: Arc<Mutex<TelemetryState>>,
     refresh_ms: u64,
-){
+) {
     thread::spawn(move || {
         if let Err(e) = display.init() {
             log::error!("Diagnostics display init failed: {:?}", e);

@@ -80,7 +80,7 @@ impl MaestroBus {
     }
 
     pub fn init_auto_baud(&mut self) -> Result<(), EspError> {
-       let _ = self.uart.write_all(&[0xAA]);
+        let _ = self.uart.write_all(&[0xAA]);
         Ok(())
     }
 
@@ -118,7 +118,7 @@ impl MaestroBus {
             (accel & 0x7F) as u8,
             ((accel >> 7) & 0x7F) as u8,
         ];
-        let _ =self.uart.write_all(&packet);
+        let _ = self.uart.write_all(&packet);
         Ok(())
     }
 }

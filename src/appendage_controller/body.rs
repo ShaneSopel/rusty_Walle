@@ -1,10 +1,10 @@
-use std::sync::{Arc, Mutex};
 use esp_idf_hal::sys::EspError;
+use std::sync::{Arc, Mutex};
 
 use crate::actuators::ServoActuator;
 use crate::diag::TelemetryState;
 
-pub type Joint = Box<dyn ServoActuator<Error = EspError>>;
+pub type Joint = Box<dyn ServoActuator<Error = EspError> + Send>;
 
 pub struct WallEBody {
     pub head_rotation: Joint,
@@ -42,21 +42,22 @@ impl WallEBody {
     }
 
     pub fn home_all(&mut self) -> Result<(), EspError> {
+        let telemetry = self.telemetry.clone();
         for joint in self.all_joints_mut() {
-            joint.set_speed(40)?;
-            joint.set_accel(20)?;
-            joint.set_position(0.5)?;
+            joint
+                .set_speed(40)
+                .inspect_err(|_| Self::flag_servo_fault(&telemetry, "SERVO SPEED ERR"))?;
+            joint
+                .set_accel(20)
+                .inspect_err(|_| Self::flag_servo_fault(&telemetry, "SERVO ACCEL ERR"))?;
+            joint
+                .set_position(0.5)
+                .inspect_err(|_| Self::flag_servo_fault(&telemetry, "HOME POS ERR"))?;
         }
 
         let mut t = self.telemetry.lock().unwrap();
         t.active_pose = "HOME ALL";
-        t.head_yaw = 0.5;
-        t.neck_top = 0.5;
-        t.neck_bot = 0.5;
-        t.eye_l = 0.5;
-        t.eye_r = 0.5;
-        t.arm_l = 0.5;
-        t.arm_r = 0.5;
+        t.maestro_ok = true;
         Ok(())
     }
 
@@ -65,15 +66,19 @@ impl WallEBody {
         let pitch_top = pitch_top.clamp(0.0, 1.0);
         let pitch_bot = pitch_bot.clamp(0.0, 1.0);
 
-        self.head_rotation.set_position(yaw)?;
-        self.neck_top.set_position(pitch_top)?;
-        self.neck_bottom.set_position(pitch_bot)?;
+        self.head_rotation
+            .set_position(yaw)
+            .inspect_err(|_| Self::flag_servo_fault(&self.telemetry, "HEAD YAW ERR"))?;
+        self.neck_top
+            .set_position(pitch_top)
+            .inspect_err(|_| Self::flag_servo_fault(&self.telemetry, "NECK TOP ERR"))?;
+        self.neck_bottom
+            .set_position(pitch_bot)
+            .inspect_err(|_| Self::flag_servo_fault(&self.telemetry, "NECK BOT ERR"))?;
 
         let mut t = self.telemetry.lock().unwrap();
         t.active_pose = "LOOK AT";
-        t.head_yaw = yaw;
-        t.neck_top = pitch_top;
-        t.neck_bot = pitch_bot;
+        t.maestro_ok = true;
         Ok(())
     }
 
@@ -81,13 +86,16 @@ impl WallEBody {
         let left = left.clamp(0.0, 1.0);
         let right = right.clamp(0.0, 1.0);
 
-        self.eye_left.set_position(left)?;
-        self.eye_right.set_position(right)?;
+        self.eye_left
+            .set_position(left)
+            .inspect_err(|_| Self::flag_servo_fault(&self.telemetry, "EYE L ERR"))?;
+        self.eye_right
+            .set_position(right)
+            .inspect_err(|_| Self::flag_servo_fault(&self.telemetry, "EYE R ERR"))?;
 
         let mut t = self.telemetry.lock().unwrap();
         t.active_pose = "TILT EYES";
-        t.eye_l = left;
-        t.eye_r = right;
+        t.maestro_ok = true;
         Ok(())
     }
 
@@ -95,22 +103,34 @@ impl WallEBody {
         let left = left.clamp(0.0, 1.0);
         let right = right.clamp(0.0, 1.0);
 
-        self.arm_left.set_position(left)?;
-        self.arm_right.set_position(right)?;
+        self.arm_left
+            .set_position(left)
+            .inspect_err(|_| Self::flag_servo_fault(&self.telemetry, "ARM L ERR"))?;
+        self.arm_right
+            .set_position(right)
+            .inspect_err(|_| Self::flag_servo_fault(&self.telemetry, "ARM R ERR"))?;
 
         let mut t = self.telemetry.lock().unwrap();
         t.active_pose = "ARM MOVE";
-        t.arm_l = left;
-        t.arm_r = right;
+        t.maestro_ok = true;
         Ok(())
     }
 
     pub fn limp_all(&mut self) -> Result<(), EspError> {
+        let telemetry = self.telemetry.clone();
         for joint in self.all_joints_mut() {
-            joint.limp()?;
+            joint
+                .limp()
+                .inspect_err(|_| Self::flag_servo_fault(&telemetry, "LIMP ERR"))?;
         }
         self.telemetry.lock().unwrap().active_pose = "LIMP / RELAXED";
         Ok(())
+    }
+
+    fn flag_servo_fault(telemetry: &Arc<Mutex<TelemetryState>>, msg: &'static str) {
+        let mut t = telemetry.lock().unwrap();
+        t.maestro_ok = false;
+        t.active_fault = Some(msg.to_string());
     }
 
     fn all_joints_mut(&mut self) -> [&mut Joint; 7] {

@@ -17,7 +17,12 @@ pub trait ServoActuator {
 
     fn limp(&mut self) -> Result<(), Self::Error>;
 }
-
-/*pub trait DcMotor {
+pub trait DcMotors {
     type Error;
-}*/
+
+    fn set_throttle(&mut self, throttle: f32) -> Result<(), Self::Error>;
+
+    fn coast(&mut self)->Result<(), Self::Error>;
+
+    fn brake(&mut self)->Result<(), Self::Error>;
+}

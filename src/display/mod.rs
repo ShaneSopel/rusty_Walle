@@ -1,3 +1,4 @@
+pub mod ssd3106_oled;
 pub mod st7735;
 
 pub use st7735::St7735Display;

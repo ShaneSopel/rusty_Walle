@@ -1,7 +1,8 @@
-pub mod ssd3106_oled;
+pub mod ssd1306_oled;
 pub mod st7735;
 
 pub use st7735::St7735Display;
+pub use ssd1306_oled::Ssd1306Display;
 
 use crate::diag::TelemetryState;
 

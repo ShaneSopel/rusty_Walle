@@ -12,12 +12,12 @@ use esp_idf_hal::delay::FreeRtos;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::units::Hertz;
+use crate::display::ssd1306_oled::Ssd1306Display;
 
 use crate::actuators::pca9685_servo::init_pca9685;
 use crate::actuators::ServoActuator;
 use crate::appendage_controller::WallEMap;
 use diag::{spawn_diagnostics_task, TelemetryState};
-crate::display::ssd3106_oled::Ssd1306Display;
 
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();

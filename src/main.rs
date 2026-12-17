@@ -61,22 +61,22 @@ fn main() -> anyhow::Result<()> {
     &spi_config,
 )   ?;
 
-    let dc = PinDriver::output(peripherals.pins.gpio26)?;
-    let rst = PinDriver::output(peripherals.pins.gpio17)?;
-
-    let st7735 = St7735Display::new(spi_device, dc, rst, 160, 128, true);
+let oled = Ssd1306Display::new(oled_dev);
     let telemetry = Arc::new(Mutex::new(TelemetryState::default()));
+    spawn_diagnostics_task(Box::new(oled), Arc::clone(&telemetry), 100);
+    println!("WALL-E Project: Shared I2C0 OLED Initialized. Starting Tasks...");
 
     spawn_diagnostics_task(Box::new(st7735), Arc::clone(&telemetry), 100);
     println!("Walter Project: UART Node Initialized. Starting Tasks...");
 
-    let bus = Arc::new(Mutex::new(MaestroBus::new(uart)));
     FreeRtos::delay_ms(50);
-    let baud_ok = bus.lock().unwrap().init_auto_baud().is_ok();
-    telemetry.lock().unwrap().maestro_ok = baud_ok;
+    let pca = init_pca9685(pca_dev)
+        .map_err(|e| anyhow::anyhow!("PCA9685 init failed: {:?}", e))?;
+    telemetry.lock().unwrap().maestro_ok = true; // rename field to pca_ok if updated in TelemetryState
     FreeRtos::delay_ms(10);
 
-    let mut walle = map.build_body(&bus, servo7, Arc::clone(&telemetry));
+    let map = WallEMap::default();
+    let mut walle = map.build_body(pca, Arc::clone(&telemetry));
 
     log::info!("WALL-E initialized. Starting diagnostic sweep...");
 
@@ -118,5 +118,4 @@ fn main() -> anyhow::Result<()> {
 
         println!("Runnin on dunkin");
     }
-
 }

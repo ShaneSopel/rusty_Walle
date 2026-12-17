@@ -1,14 +1,20 @@
+use std::cell::RefCell;
 use std::sync::{Arc,Mutex};
 use esp_idf_sys::EspError;
+use pwm_pca9685::Channel;
+use critical_section::Mutex as CsMutex;
 
-use crate::actuators::{ServoActuator, ledc_servo::LedcServo, pololu_servo::{MaestroBus, MaestroChannel}};
+use crate::actuators::{
+    ServoActuator,
+    pca9685_servo::{Pca9685Servo, PcaDriver},
+};
 use crate::diag::TelemetryState;
 use super::WallEBody;
 
 
 #[derive(Clone, Copy)]
 pub struct JointCal {
-    pub channel: u8,
+    pub channel: Channel,
     pub min_us: u16,
     pub max_us: u16,
     pub inverted: bool,
@@ -22,19 +28,19 @@ pub struct WallEMap {
     pub eye_left: JointCal,
     pub eye_right: JointCal,
     pub arm_left: JointCal,
-    pub arm_right_cal: (u16,u16, bool, f32),
+    pub arm_right: JointCal,
 }
 
 impl Default for WallEMap {
     fn default() -> Self {
         Self {
-            head_rotation: JointCal {channel: 0, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
-            neck_top: JointCal {channel: 1, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
-            neck_bot: JointCal {channel: 2, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
-            eye_left: JointCal {channel: 3, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
-            eye_right: JointCal {channel: 4, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
-            arm_left: JointCal {channel: 5, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
-            arm_right_cal: (600, 2400, true, 0.5),
+            head_rotation: JointCal {channel: Channel::C0, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
+            neck_top: JointCal {channel: Channel::C1, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
+            neck_bot: JointCal {channel: Channel::C2, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
+            eye_left: JointCal {channel: Channel::C3, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
+            eye_right: JointCal {channel: Channel::C4, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
+            arm_left: JointCal {channel: Channel::C5, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
+            arm_right: JointCal { channel: Channel::C6, min_us: 600, max_us: 2400, inverted: false, home: 0.5 },
         }
     }
 }
@@ -42,13 +48,12 @@ impl Default for WallEMap {
 impl WallEMap {
 pub fn build_body(
         &self,
-        bus: &Arc<Mutex<MaestroBus>>,
-        arm_right_servo: LedcServo<'static>,
+        pca: &'static CsMutex<RefCell<PcaDriver>>,
         telemetry: Arc<Mutex<TelemetryState>>,
     ) -> WallEBody {
         let make_ch = |cal: JointCal| -> Box<dyn ServoActuator<Error = EspError>> {
-            Box::new(MaestroChannel::new(
-                Arc::clone(bus),
+            Box::new(Pca9685Servo::new(
+                pca,
                 cal.channel,
                 cal.min_us,
                 cal.max_us,
@@ -63,7 +68,7 @@ pub fn build_body(
             make_ch(self.eye_left),
             make_ch(self.eye_right),
             make_ch(self.arm_left),
-            Box::new(arm_right_servo),
+            make_ch(self.arm_right),
             telemetry,
         )
     }

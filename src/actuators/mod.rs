@@ -1,5 +1,6 @@
 pub mod pololu_servo;
 pub mod ledc_servo;
+pub mod pca9685_servo;
 
 //pub use ledc_servo::LedcServo;
 //pub use pololu_servo::{MaestroBus, MaestroChannel};

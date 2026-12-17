@@ -19,21 +19,19 @@ pub enum DisplayError {
     RenderFailed,
 }
 
-pub struct St7735Display<'d>
-{
+pub struct St7735Display {
     tft: ST7735<
-        SpiDeviceDriver<'d, SpiDriver<'d>>,
-        PinDriver<'d, Output>,
-        PinDriver<'d, Output>,
+        SpiDeviceDriver<'static, SpiDriver<'static>>,
+        PinDriver<'static, Output>,
+        PinDriver<'static, Output>,
     >,
 }
 
-impl<'d> St7735Display<'d>
-{
+impl St7735Display {
     pub fn new(
-        spi: SpiDeviceDriver<'d, SpiDriver<'d>>,
-        dc: PinDriver<'d,  Output>,
-        rst: PinDriver<'d,  Output>,
+        spi: SpiDeviceDriver<'static, SpiDriver<'static>>,
+        dc: PinDriver<'static, Output>,
+        rst: PinDriver<'static, Output>,
         width: u32,
         height: u32,
         rgb: bool,
@@ -67,12 +65,14 @@ impl<'d> St7735Display<'d>
     }
 }
 
-impl<'d> DiagnosticsDisplay for St7735Display<'d> {
+impl DiagnosticsDisplay for St7735Display {
     type Error = DisplayError;
 
     fn init(&mut self) -> Result<(), Self::Error> {
         let mut delay = Ets;
-        self.tft.init(&mut delay).map_err(|_| DisplayError::HardwareInit)?;
+        self.tft
+            .init(&mut delay)
+            .map_err(|_| DisplayError::HardwareInit)?;
         self.tft
             .set_orientation(&Orientation::Landscape)
             .map_err(|_| DisplayError::HardwareInit)?;
@@ -84,7 +84,7 @@ impl<'d> DiagnosticsDisplay for St7735Display<'d> {
     }
 
     fn render(&mut self, state: &TelemetryState) -> Result<(), Self::Error> {
-        //Title banner ("SW@GL0RD WALL-E" - 15 chars -> centered at x = 35)
+        // Title banner ("SW@GL0RD WALL-E" - 15 chars -> centered at x = 35)
         Text::with_baseline(
             "SW@GL0яD WALL-E",
             Point::new(35, 4),
@@ -132,10 +132,32 @@ impl<'d> DiagnosticsDisplay for St7735Display<'d> {
                 ),
                 data,
             ),
-            (66, format!("HEAD: {:.2}  ARM_R: {:.2}   ", state.head_yaw, state.arm_r), data),
-            (80, format!("NECK: T{:.2} B{:.2}        ", state.neck_top, state.neck_bot), data),
-            (94, format!("EYES: L{:.2} R{:.2}        ", state.eye_l, state.eye_r), data),
-            (108, format!("ARM_L:{:.2}  CHG:{:>3}%     ", state.arm_l, state.charge_pct), data),
+            (
+                66,
+                format!("HEAD: {:.2}  ARM_R: {:.2}   ", state.head_yaw, state.arm_r),
+                data,
+            ),
+            (
+                80,
+                format!(
+                    "NECK: T{:.2} B{:.2}        ",
+                    state.neck_top, state.neck_bot
+                ),
+                data,
+            ),
+            (
+                94,
+                format!("EYES: L{:.2} R{:.2}        ", state.eye_l, state.eye_r),
+                data,
+            ),
+            (
+                108,
+                format!(
+                    "ARM_L:{:.2}  CHG:{:>3}%     ",
+                    state.arm_l, state.charge_pct
+                ),
+                data,
+            ),
         ];
 
         for (y, text, style) in lines {

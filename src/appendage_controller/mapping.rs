@@ -9,18 +9,36 @@ use crate::actuators::{
     pca9685_servo::{Pca9685Servo, PcaDriver},
 };
 use crate::diag::TelemetryState;
-use super::WallEBody;
 
+use super::WallEBody;
+use crate::actuators::{
+    ledc_servo::LedcServo,
+    pololu_servo::{MaestroBus, MaestroChannel},
+};
+use crate::appendage_controller::body::Joint;
+use crate::diag::TelemetryState;
 
 #[derive(Clone, Copy)]
 pub struct JointCal {
     pub channel: Channel,
+
     pub min_us: u16,
     pub max_us: u16,
     pub inverted: bool,
-    pub home: f32,
 }
 
+impl JointConfig {
+    pub const fn new(channel: u8, min_us: u16, max_us: u16, inverted: bool) -> Self {
+        Self {
+            channel,
+            min_us,
+            max_us,
+            inverted,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct WallEMap {
     pub head_rotation: JointCal,
     pub neck_top: JointCal,
@@ -33,6 +51,7 @@ pub struct WallEMap {
 
 impl Default for WallEMap {
     fn default() -> Self {
+        // Safe initial MG90S pulse bounds (1000..=2000 us) — tune per mechanical linkage
         Self {
             head_rotation: JointCal {channel: Channel::C0, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
             neck_top: JointCal {channel: Channel::C1, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
@@ -41,12 +60,13 @@ impl Default for WallEMap {
             eye_right: JointCal {channel: Channel::C4, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
             arm_left: JointCal {channel: Channel::C5, min_us: 600, max_us: 2400, inverted: false, home: 0.5},
             arm_right: JointCal { channel: Channel::C6, min_us: 600, max_us: 2400, inverted: false, home: 0.5 },
+
         }
     }
 }
 
 impl WallEMap {
-pub fn build_body(
+    pub fn build_body(
         &self,
         pca: &'static CsMutex<RefCell<PcaDriver>>,
         telemetry: Arc<Mutex<TelemetryState>>,
@@ -58,6 +78,7 @@ pub fn build_body(
                 cal.min_us,
                 cal.max_us,
                 cal.inverted,
+
             ))
         };
 
@@ -73,4 +94,3 @@ pub fn build_body(
         )
     }
 }
-

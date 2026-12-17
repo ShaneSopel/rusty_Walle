@@ -46,28 +46,10 @@ fn main() -> anyhow::Result<()> {
         false,
     )?;
 
-    let spi_driver = SpiDriver::new(
-    peripherals.spi2,
-    peripherals.pins.gpio14, // SCLK
-    peripherals.pins.gpio12, // MOSI
-    None::<AnyIOPin>,        // MISO unused for display
-    &SpiDriverConfig::new(),
-    )?;
-
-    let spi_config = SpiConfig::new().baudrate(Hertz(26_000_000));
-    let spi_device = SpiDeviceDriver::new(
-    spi_driver,
-    Some(peripherals.pins.gpio15), // CS
-    &spi_config,
-)   ?;
-
-let oled = Ssd1306Display::new(oled_dev);
+    let oled = Ssd1306Display::new(oled_dev);
     let telemetry = Arc::new(Mutex::new(TelemetryState::default()));
     spawn_diagnostics_task(Box::new(oled), Arc::clone(&telemetry), 100);
     println!("WALL-E Project: Shared I2C0 OLED Initialized. Starting Tasks...");
-
-    spawn_diagnostics_task(Box::new(st7735), Arc::clone(&telemetry), 100);
-    println!("Walter Project: UART Node Initialized. Starting Tasks...");
 
     FreeRtos::delay_ms(50);
     let pca = init_pca9685(pca_dev)

@@ -22,7 +22,10 @@ esp-idf-hal = { git = "https://github.com/esp-rs/esp-idf.git" }
 esp-idf-svc = { git = "https://github.com/esp-rs/esp-idf.git" }
 
 [dependencies]
+embedded-hal-bus = "0.3"
+pwm-pca9685 = "1.0"
 embedded-graphics = "0.8"
+ssd1306 = "0.9"
 st7735-lcd = { version = "0.10", features = ["graphics"] }
 log = "0.4"
 esp-idf-svc = { version = "0.53", features = ["critical-section", "embassy-time-driver", "embassy-sync"] }
@@ -31,6 +34,7 @@ embassy-time = { version = "0.5", features = ["generic-queue-8"] }
 anyhow = "1.0"
 esp-idf-sys = { version = "0.38", features = ["binstart"] }
 esp-idf-hal = "0.47"
+critical-section = "1.2.0"
 
 [build-dependencies]
 embuild = "0.33.5"

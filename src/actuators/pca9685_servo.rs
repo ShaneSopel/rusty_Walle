@@ -3,6 +3,9 @@ use critical_section::Mutex;
 use embedded_hal_bus::i2c::CriticalSectionDevice;
 use esp_idf_hal::i2c::{I2cDriver, I2cError};
 use pwm_pca9685::{Address, Channel, Pca9685};
+use esp_idf_sys::EspError;
+use esp_idf_hal::sys::ESP_FAIL;
+use crate::ServoActuator;
 
 pub type SharedI2c = CriticalSectionDevice<'static, I2cDriver<'static>>;
 pub type PcaDriver = Pca9685<SharedI2c>;
@@ -49,7 +52,7 @@ impl Pca9685Servo {
         Self { driver, channel, min_us, max_us, inverted, }
     }
 
-    pub fn set_normalized(&mut self, position: f32) -> Result<(), Self.Error> {
+    pub fn set_normalized(&mut self, position: f32) -> Result<(), ()> {
         let p = position.clamp(0.0, 1.0);
         let effective = if self.inverted {1.0 - p} else {p};
         let pulse_us = self.min_us as f32 + effective * (self.max_us.saturating_sub(self.min_us)) as f32;
@@ -69,5 +72,27 @@ impl Pca9685Servo {
         })
     }
 
+}
+
+impl ServoActuator for Pca9685Servo {
+    type Error = EspError;
+
+    fn set_position(&mut self, position: f32) -> Result<(), Self::Error> {
+        self.set_normalized(position)
+            .map_err(|_| EspError::from_non_zero(ESP_FAIL.try_into().unwrap()))
+    }
+
+    fn set_speed(&mut self, _speed: u16) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn set_accel(&mut self, _accel: u16) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn limp(&mut self) -> Result<(), Self::Error> {
+        self.release()
+            .map_err(|_| EspError::from_non_zero(ESP_FAIL.try_into().unwrap()))
+    }
 }
 

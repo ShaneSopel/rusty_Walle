@@ -3,21 +3,21 @@ mod appendage_controller;
 mod diag;
 mod display;
 
-use esp_idf_hal::uart::config::Config;
-//use crate::uart::UartNode;
-use esp_idf_hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{AnyIOPin, PinDriver};
-use esp_idf_svc::hal::peripherals::Peripherals;
-use esp_idf_svc::hal::uart::UartDriver;
-use esp_idf_hal::spi::{config::Config as SpiConfig, SpiDeviceDriver, SpiDriver, SpiDriverConfig};
-use esp_idf_svc::hal::units::Hertz;
-
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use diag::{spawn_diagnostics_task, TelemetryState};
+use critical_section::Mutex as CsMutex;
+use embedded_hal_bus::i2c::CriticalSectionDevice;
+use esp_idf_hal::delay::FreeRtos;
+use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
+use esp_idf_svc::hal::peripherals::Peripherals;
+use esp_idf_svc::hal::units::Hertz;
+
+use crate::actuators::pca9685_servo::init_pca9685;
+use crate::actuators::ServoActuator;
 use crate::appendage_controller::WallEMap;
-use display::St7735Display;
-use crate::actuators::{ServoActuator, ledc_servo::LedcServo, pololu_servo::{MaestroBus, MaestroChannel}};
+use diag::{spawn_diagnostics_task, TelemetryState};
+crate::display::ssd3106_oled::Ssd1306Display;
 
 fn main() -> anyhow::Result<()> {
     esp_idf_svc::sys::link_patches();
@@ -25,38 +25,36 @@ fn main() -> anyhow::Result<()> {
 
     let peripherals = Peripherals::take()?;
 
-    let config = Config::new().baudrate(Hertz(115_200));
-    let uart = UartDriver::new(
-        peripherals.uart1,
-        peripherals.pins.gpio18,
-        peripherals.pins.gpio19,
-        Option::<AnyIOPin>::None,
-        Option::<AnyIOPin>::None,
-        &config,
+    // 1. Shared I2C0 bus (GPIO 21 = SDA, GPIO 22 = SCL) at 400 kHz
+    let i2c_config = I2cConfig::new().baudrate(Hertz(400_000));
+    let i2c = I2cDriver::new(
+        peripherals.i2c0,
+        peripherals.pins.gpio21, // SDA
+        peripherals.pins.gpio22, // SCL
+        &i2c_config,
     )?;
 
-    let map = WallEMap::default();
-    let (arm_r_min, arm_r_max, arm_r_inv, _arm_r_home) = map.arm_right_cal;
-    let servo7 = LedcServo::new(
-        peripherals.ledc.timer0,
-        peripherals.ledc.channel0,
-        peripherals.pins.gpio25,
-        500,
-        2500,
-        false,
-    )?;
+    // Leak into a 'static critical-section mutex so both devices get 'static handles
+    let i2c_bus: &'static CsMutex<RefCell<I2cDriver<'static>>> =
+        Box::leak(Box::new(CsMutex::new(RefCell::new(i2c))));
 
+    let oled_dev = CriticalSectionDevice::new(i2c_bus);
+    let pca_dev = CriticalSectionDevice::new(i2c_bus);
+
+    // 2. Initialize 0.96" SSD1306 OLED (0x3C) and diagnostics task
     let oled = Ssd1306Display::new(oled_dev);
     let telemetry = Arc::new(Mutex::new(TelemetryState::default()));
     spawn_diagnostics_task(Box::new(oled), Arc::clone(&telemetry), 100);
     println!("WALL-E Project: Shared I2C0 OLED Initialized. Starting Tasks...");
 
+    // 3. Initialize Dorhea PCA9685 (0x40, 50 Hz)
     FreeRtos::delay_ms(50);
     let pca = init_pca9685(pca_dev)
         .map_err(|e| anyhow::anyhow!("PCA9685 init failed: {:?}", e))?;
     telemetry.lock().unwrap().maestro_ok = true; // rename field to pca_ok if updated in TelemetryState
     FreeRtos::delay_ms(10);
 
+    // 4. Build WALL-E body (all 7 joints mapped to PCA9685 Ch 0..=6)
     let map = WallEMap::default();
     let mut walle = map.build_body(pca, Arc::clone(&telemetry));
 

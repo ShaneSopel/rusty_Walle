@@ -9,31 +9,25 @@ use crate::actuators::{
     pca9685_servo::{Pca9685Servo, PcaDriver},
 };
 use crate::diag::TelemetryState;
-
 use super::WallEBody;
-use crate::actuators::{
-    ledc_servo::LedcServo,
-    pololu_servo::{MaestroBus, MaestroChannel},
-};
-use crate::appendage_controller::body::Joint;
-use crate::diag::TelemetryState;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct JointCal {
     pub channel: Channel,
-
     pub min_us: u16,
     pub max_us: u16,
     pub inverted: bool,
+    pub home: f32,
 }
 
-impl JointConfig {
-    pub const fn new(channel: u8, min_us: u16, max_us: u16, inverted: bool) -> Self {
+impl JointCal {
+    pub const fn new(channel: Channel, min_us: u16, max_us: u16, inverted: bool, home: f32) -> Self {
         Self {
             channel,
             min_us,
             max_us,
             inverted,
+            home,
         }
     }
 }
@@ -71,7 +65,7 @@ impl WallEMap {
         pca: &'static CsMutex<RefCell<PcaDriver>>,
         telemetry: Arc<Mutex<TelemetryState>>,
     ) -> WallEBody {
-        let make_ch = |cal: JointCal| -> Box<dyn ServoActuator<Error = EspError>> {
+        let make_ch = |cal: JointCal| -> Box<dyn ServoActuator<Error = EspError> + Send> {
             Box::new(Pca9685Servo::new(
                 pca,
                 cal.channel,

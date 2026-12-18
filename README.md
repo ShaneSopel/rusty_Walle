@@ -7,19 +7,20 @@ Built around a **hardware-agnostic, trait-based systems architecture** that deco
 ---
 
 ## 🏗️ Software & Systems Architecture
-
-* **Runtime & Stack:** `std`-enabled Rust on **ESP-IDF / FreeRTOS** (`esp-idf-hal` `0.46+`, `esp-idf-svc`), deterministic task scheduling, and thread-safe shared bus/state access (`Arc<Mutex<...>>`).
+**Runtime & Stack:** `std`-enabled Rust on **ESP-IDF / FreeRTOS** (`esp-idf-hal` `0.46+`, `esp-idf-svc`), deterministic task scheduling, and thread-safe shared bus/state access (`Arc<Mutex<...>>`).
 * **Hardware Abstraction Layer (`src/actuators/`):**
   * **`ServoActuator` Trait (`mod.rs`):** Unified interface (`set_position(0.0..=1.0)`, `set_speed`, `set_accel`, `limp`) shared across heterogeneous servo backends.
   * **`MaestroBus` & `MaestroChannel` (`pololu_servo.rs`):** Thread-safe UART driver (`115,200` baud, Compact Serial Protocol with `0xAA` auto-baud initialization) controlling 6 upper-body servos with hardware trapezoidal speed/acceleration profiling.
-  * **`LedcServo` (`ledc_servo.rs`):** Hardware-generic ESP32 LEDC PWM driver (`50 Hz`, 14-bit duty resolution) driving the 7th servo channel directly from the microcontroller.
-  * **`Tb67h450Motor` (`tb67h450.rs` - Next):** `DcMotor` trait implementation for dual onboard Toshiba TB67H450FNG H-bridge tread drivers.
+  * **`LedcServo` (`ledc_servo.rs`):** Static-lifetime (`'static`) ESP32 LEDC PWM driver (`50 Hz`, 14-bit duty resolution) with fail-safe `Drop` guard driving the 7th servo channel directly from the microcontroller.
+  * **`Tb67h450Motor` (`tb67h450.rs`):** `DcMotors` trait implementation (`20 kHz` LEDC PWM) for dual onboard Toshiba TB67H450FNG H-bridge tread drivers.
+* **Drivetrain & Kinematics (`src/drivetrain/`):**
+  * **`TankDrive` (`mod.rs`):** Differential skid-steer mixer converting normalized forward throttle and arcade turn commands into left/right tread outputs with speed scaling and telemetry reporting.
 * **Appendage & Kinematic Layer (`src/appendage_controller/`):**
-  * **`WallEBody` (`body.rs`):** High-level anatomical joint controller (`head_rotation`, `neck_top`, `neck_bottom`, `eye_left`, `eye_right`, `arm_left`, `arm_right`) storing `Box<dyn ServoActuator>` and directly updating `Arc<Mutex<TelemetryState>>` on every pose command.
-  * **`WallEMap` & `JointCal` (`mapping.rs`):** Centralized per-joint calibration (`min_us`, `max_us`, `inverted`, `home`) and channel-to-joint binding table.
+  * **`WallEBody` (`body.rs`):** High-level anatomical joint controller (`head_rotation`, `neck_top`, `neck_bottom`, `eye_left`, `eye_right`, `arm_left`, `arm_right`) storing `Box<dyn ServoActuator + Send>` and automatically updating `Arc<Mutex<TelemetryState>>` on every pose command.
+  * **`WallEMap` & `JointConfig` (`mapping.rs`):** Centralized per-joint calibration (`channel`, `min_us`, `max_us`, `inverted`) across both Pololu Maestro channels (`0..=5`) and ESP32 LEDC (`GPIO 25`).
 * **Diagnostics & Display Subsystem (`src/display/` & `src/diag/`):**
-  * **`DiagnosticsDisplay` Trait (`display/mod.rs`) & `St7735Display` (`display/st7735.rs`):** Hardware-abstracted SPI TFT renderer configured for the 1.8" ST7735 in `160 × 128` Landscape orientation (`embedded-graphics`).
-  * **Background Telemetry Task (`diag/mod.rs` & `telemetry.rs`):** Non-blocking FreeRTOS task (`10 Hz` refresh) rendering the `SW@GL0RD WALL-E` banner, 10-segment color solar charge meter, Maestro bus status, active pose, and real-time joint positions without stalling servo control loops.
+  * **`DiagnosticsDisplay` Trait (`display/mod.rs`) & `Ssd1306Display` (`display/ssd3106_oled.rs`):** Hardware-abstracted `I2C0` OLED renderer configured for the **0.96" SSD1306 (`128 × 64`)** monochrome display (`embedded-graphics`).
+  * **Background Telemetry Task (`diag/mod.rs` & `telemetry.rs`):** Non-blocking FreeRTOS task (`10 Hz` refresh) rendering the `SW@GL0RD WALL-E` header, 3S LiPo battery voltage & solar charge meter, subsystem health badges (`[M:OK|SAF]`), active pose banner, live tread power bars, and active fault alerts without stalling servo control loops.
 
 ---
 
@@ -27,23 +28,25 @@ Built around a **hardware-agnostic, trait-based systems architecture** that deco
 
 ```text
 src/
-├── main.rs                      # Peripheral setup, SPI/UART init, & main pose loop
+├── main.rs                      # Peripheral setup, I2C/UART init, & main control loop
 ├── actuators/                   # Hardware-agnostic actuator traits & drivers
-│   ├── mod.rs                   # ServoActuator trait (set_position, speed, accel, limp)
+│   ├── mod.rs                   # ServoActuator & DcMotors traits + driver re-exports
 │   ├── pololu_servo.rs          # Thread-safe MaestroBus (Arc<Mutex>) & MaestroChannel
-│   └── ledc_servo.rs            # ESP32 50 Hz LEDC PWM servo driver
+│   ├── ledc_servo.rs            # ESP32 50 Hz LEDC PWM servo driver ('static)
+│   └── tb67h450.rs              # Toshiba TB67H450FNG 20 kHz H-bridge DC motor driver
+├── drivetrain/                  # Differential tread kinematics & motor mixing
+│   └── mod.rs                   # TankDrive differential mixer & speed scaling
 ├── appendage_controller/        # Anatomical robot kinematics & calibration
 │   ├── mod.rs
-│   ├── body.rs                  # WallEBody (7 joints + live TelemetryState updates)
-│   └── mapping.rs               # WallEMap & JointCal central calibration table
+│   ├── body.rs                  # WallEBody (7 Send-safe joints + live TelemetryState updates)
+│   └── mapping.rs               # WallEMap & JointConfig central calibration table
 ├── display/                     # Hardware display abstraction & drivers
 │   ├── mod.rs                   # DiagnosticsDisplay trait
-│   └── st7735.rs                # 1.8" ST7735 SPI TFT renderer (160x128 Landscape)
+│   └── ssd3106_oled.rs          # 0.96" SSD1306 I2C OLED renderer (128x64)
 └── diag/                        # Non-blocking background telemetry subsystem
     ├── mod.rs                   # FreeRTOS HUD task spawner (10 Hz refresh)
-    └── telemetry.rs             # Shared TelemetryState struct
+    └── telemetry.rs             # Shared TelemetryState struct & fault flags
 ```
-
 ---
 
 ## 🔧 Hardware Bill of Materials (BOM) & Pinout
@@ -51,9 +54,9 @@ src/
 | Subsystem | Component | Exact Model / Spec | Interface / Notes |
 | :--- | :--- | :--- | :--- |
 | **Compute / MCU** | Emakefun Maker-ESP32 | Dual-core Xtensa LX6, FreeRTOS, onboard H-bridges | Powered at `11.1V` via green `VIN` / `GND` screw terminals; `IO` slide switches set to **`IO`** |
-| **Servo Controller** | Pololu Micro Maestro 6-Channel | `UART1` (`GPIO 18` TX $\rightarrow$ Maestro `RX`, `115,200` baud) | `VSRV=VIN` jumper **removed**; `5.2V` fed to both `VSRV` and `VIN`, tied to common `GND` |
-| **Upper-Body Actuators** | 7x MG90S Micro Servos | Metal-gear micro servos | Channels `0–5` on Pololu Maestro; Channel `6` (`arm_right`) on `GPIO 25` (`LEDC`) |
-| **Diagnostics HUD** | 1.8" ST7735 Color SPI TFT | `SPI2` (`26 MHz`), `160 × 128` Landscape | Styled after WALL-E's solar charge meter (`3.3V` logic/backlight) |
+| **Servo Driver:** | Dorhea PCA9685 16-Channel | 12-Bit I2C PWM Driver (`0x40`, 50 Hz) |
+| **Upper-Body Actuators** | 7x MG90S Micro Servos | Metal-gear micro servos | Channels `0–5` on Pololu Maestro; LEDC `Ch0` (`arm_right`) on `GPIO 25` |
+| **Diagnostics HUD** | 0.96" SSD1306 I2C OLED | `I2C0` (`400 kHz`), `128 × 64` Monochrome OLED | Compact chest bezel fitment (`3.3V` power, `GPIO 21` SDA, `GPIO 22` SCL) |
 | **Drive Motors** | 2x 12V Geared DC Tread Motors | **Copkim JGB37-520** (`12V 100RPM`, 37mm, Eccentric 6mm D-Shaft) | Driven via Maker-ESP32 onboard Toshiba `TB67H450FNG` H-bridges (remove L-bracket for pod mount) |
 | **Battery Source** | 3S LiPo Battery Pack | Zeee `11.1V` (`3S`, `Deans T-Plug`) + 14 AWG Female Deans Pigtail | Bench testing with `5500mAh` 80C pack (compact `2200mAh` 3S shorty pack for final torso closure) |
 | **Circuit Protection** | Inline Blade Fuse Holder | 16 AWG Inline ATM Mini Fuse Holder w/ **10A Fuse** | Spliced inline on the main `+11.1V` red battery lead before the cutoff switch |
@@ -61,7 +64,6 @@ src/
 | **Power Distribution** | XHF Lever Wire Connectors | 30-Pc Lever Nut Assortment (`28–12 AWG`, 2/3/5-port) | **1× 3-Port** splits `+11.1V` to Maker-ESP32 & buck converter; **1× 5-Port** forms the Star `GND` hub |
 | **5V Servo Regulator** | Step-Down Buck Converter | **UCTRONICS U6223** (`9–36V` In $\rightarrow$ `5.2V / 6A` Out) | Screw-terminal buck module supplying isolated `5.2V` to Maestro `VSRV`/`VIN` and 7th servo |
 | **Chassis** | 3D-Printed WALL-E v3.0 | Chillibasket WALL-E v3.0 STL set | Printed in PLA on Bambu Lab P2S |
-| **Chassis** | 3D-Printed WALL-E v3.0 | Printed in PLA on Bambu Lab P2S |
 
 ### Power Distribution & Control Schematic
 
@@ -72,16 +74,28 @@ src/
 
 | Peripheral | Signal | Maker-ESP32 Pin | Notes |
 | :--- | :--- | :--- | :--- |
-| **Pololu Maestro** | `TX` $\rightarrow$ Maestro `RX` | `GPIO 18` | `UART1` @ `115,200` baud |
-| **Pololu Maestro** | `RX` *(unused)* | `GPIO 19` | Unidirectional TX control |
+| **Shared I2C SDA** | `GPIO 21` | Shared between SSD1306 (`0x3C`) and PCA9685 (`0x40`) |
+| **Shared I2C SCL** | `GPIO 22` | Shared between SSD1306 (`0x3C`) and PCA9685 (`0x40`) |
+| **Tread Motor A (`M1`/`M2`)** | Onboard `TB67H450FNG` A | Set board slide switches to `MOTOR` (`11.1V` PWM) |
+| **Tread Motor B (`M3`/`M4`)** | Onboard `TB67H450FNG` B | Set board slide switches to `MOTOR` (`11.1V` PWM) |
 | **Right Arm Servo** | `PWM` Signal | `GPIO 25` | 50 Hz `LEDC` (`Timer0` / `Ch0`) |
-| **ST7735 TFT** | `VCC` / `BLK (LED)` | `3.3V` | Logic power & full backlight |
-| **ST7735 TFT** | `GND` | `GND` | Common ground across ESP32, Maestro & TFT |
-| **ST7735 TFT** | `SCL` (`SCLK`) | `GPIO 14` | `SPI2` Clock (`26 MHz`) |
-| **ST7735 TFT** | `SDA` (`MOSI`) | `GPIO 12` | `SPI2` Data (keep free of external pull-ups) |
-| **ST7735 TFT** | `CS` | `GPIO 15` | Chip Select |
-| **ST7735 TFT** | `A0` (`DC`) | `GPIO 26` | Data / Command select |
-| **ST7735 TFT** | `RST` (`RES`) | `GPIO 17` | Hardware Reset |
+| **SSD1306 OLED** | `VCC` | `3.3V` | Logic power |
+| **SSD1306 OLED** | `GND` | `GND` | Common ground across ESP32, Maestro & OLED |
+| **SSD1306 OLED** | `SDA` | `GPIO 21` | `I2C0` Data (`400 kHz`) |
+| **SSD1306 OLED** | `SCL` | `GPIO 22` | `I2C0` Clock (`400 kHz`) |
+
+### Dorhea PCA9685 Servo Channel Map (`0x40`, 50 Hz)
+
+| Channel | Joint Name | Mechanical Function |
+| :--- | :--- | :--- |
+| `Ch 0` | `head_pan` | Left / right head rotation |
+| `Ch 1` | `neck_top` | Upper neck pitch |
+| `Ch 2` | `neck_bottom` | Lower neck lift / pitch |
+| `Ch 3` | `eye_left` | Left eye tilt |
+| `Ch 4` | `eye_right` | Right eye tilt |
+| `Ch 5` | `arm_left` | Left arm elevation |
+| `Ch 6` | `arm_right` | Right arm elevation |
+| `Ch 7–15` | *Spare* | Available for future brow / hand / accessory servos |
 
 ---
 
@@ -95,6 +109,28 @@ src/
    ```bash
    cargo run --release
    ```
+
+---
+
+## 📝 Architecture & Hardware Change Log
+
+* **Replaced 1.8" ST7735 SPI TFT with 0.96" SSD1306 I2C OLED (`128 × 64`):**
+  * **Why:** The 1.8" ST7735 PCB module was physically too large to fit cleanly inside the chillibasket WALL-E v3.0 chest display bezel without interfering with internal servo linkages and wiring. Switching to the compact 0.96" SSD1306 OLED fits the front chest cutout natively, reduces display wiring from 7 pins (SPI + CS/DC/RST/BLK) down to 4 pins (`VCC`, `GND`, `SDA`, `SCL`), and frees up `GPIO 12`, `GPIO 14`, `GPIO 15`, `GPIO 17`, and `GPIO 26` for H-bridge tread motor control and future sensors.
+  * **Software Impact:** Removed the ST7735 SPI driver and rewrote the HUD renderer in `src/display/ssd3106_oled.rs` behind the existing `DiagnosticsDisplay` trait, proving out the hardware-agnostic display boundary without altering `WallEBody` or main control logic.
+* **Upgraded `TelemetryState` & Operator HUD Layout:**
+  * **Why:** Needed real-time situational awareness for battery safety, servo bus health, and drive state on a compact `128 × 64` viewport.
+  * **Software Impact:** Expanded `TelemetryState` to track 3S LiPo battery voltage, solar charge bars, subsystem health flags (`[M:OK|SAF]`), active pose status, live left/right tread throttle bars, and active fault banners.
+* **Refactored Hardware Drivers to `'static` Peripheral Ownership & `Send` Thread Safety:**
+  * **Why:** Carrying peripheral lifetimes (`<'d>`) across `LedcServo`, `Ssd1306Display`, and `Tb67h450Motor` prevented moving drivers cleanly into background FreeRTOS tasks (`std::thread::spawn`).
+  * **Software Impact:** Rewrote hardware drivers to own `'static` peripherals, added `Send` bounds to `WallEBody` joints (`Box<dyn ServoActuator + Send>`), and added a fail-safe `Drop` implementation to `LedcServo` so PWM output de-energizes cleanly on shutdown.
+* **Unified Per-Joint Calibration in `WallEMap` (`JointConfig`):**
+  * **Why:** Right arm calibration (`arm_right_cal`) was previously stored as a separate tuple outside the main joint mapping, duplicating calibration handling in `main.rs`.
+  * **Software Impact:** Standardized all 7 upper-body joints (Maestro channels `0..=5` and ESP32 LEDC `Ch0` on `GPIO 25`) under `JointConfig { channel, min_us, max_us, inverted }` inside `WallEMap`.
+* **Added `Tb67h450Motor` & `TankDrive` Drivetrain Architecture (`src/actuators/tb67h450.rs`, `src/drivetrain/mod.rs`):**
+  * **Why:** Separated reusable hardware-level H-bridge PWM control (`20 kHz` LEDC `IN1`/`IN2` driving `DcMotors`) from WALL-E-specific differential skid-steer mixing (`TankDrive`).
+- **Replaced Pololu Micro Maestro with Dorhea PCA9685:** Consolidated all 7 MG90S servos onto a single `$6` 16-channel I2C PWM driver (`0x40`), eliminating UART1 wiring and freeing `GPIO 18` and `GPIO 25`.
+- **Shared `I2C0` Bus Architecture:** Unified the 0.96" SSD1306 OLED (`0x3C`) and PCA9685 (`0x40`) onto `GPIO 21`/`22` via `embedded_hal_bus::i2c::CriticalSectionDevice` with `'static` ownership.
+
 
 ---
 

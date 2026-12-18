@@ -7,6 +7,7 @@ use embedded_graphics::{
     text::{Baseline, Text},
 };
 use esp_idf_hal::i2c::I2cDriver;
+use crate::actuators::pca9685_servo::SharedI2c;
 use ssd1306::{mode::BufferedGraphicsMode, prelude::*, I2CDisplayInterface, Ssd1306};
 
 use crate::diag::telemetry::TelemetryState;
@@ -15,14 +16,14 @@ use crate::display::DiagnosticsDisplay;
 /// Concrete 0.96" 128x64 I2C SSD1306 Operator HUD implementation of `DiagnosticsDisplay`.
 pub struct Ssd1306Display {
     display: Ssd1306<
-        I2CInterface<I2cDriver<'static>>,
+        I2CInterface<SharedI2c>,
         DisplaySize128x64,
         BufferedGraphicsMode<DisplaySize128x64>,
     >,
 }
 
 impl Ssd1306Display {
-    pub fn new(i2c: I2cDriver<'static>) -> Self {
+    pub fn new(i2c: SharedI2c) -> Self {
         let interface = I2CDisplayInterface::new(i2c);
         let display = Ssd1306::new(interface, DisplaySize128x64, DisplayRotation::Rotate0)
             .into_buffered_graphics_mode();
